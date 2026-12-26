@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>English</string>
+	<key>CFBundleExecutable</key>
+	<string>StudyNotes</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.github.artemsobolev95.StudyNotes</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>StudyNotes</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>2.1</string>
+	<key>CFBundleVersion</key>
+	<string>2.1</string>
+	<key>NSPrincipalClass</key>
+	<string>SNFilter</string>
+	<key>MenuTitles</key>
+	<array>
+		<string>Study Notes</string>
+		<string>Add Note to Report</string>
+		<string>Study Notes Settings…</string>
+	</array>
+	<key>ToolbarNames</key>
+	<array>
+		<string>Study Notes</string>
+	</array>
+	<key>pluginType</key>
+	<string>other</string>
+	<key>allowToolbarIcon</key>
+	<string>YES</string>
+	<key>ToolbarIcon</key>
+	<string>StudyNotes-icon.png</string>
+</dict>
+</plist>
