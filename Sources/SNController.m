@@ -22,7 +22,11 @@ static NSString *const SNOneKey = @"StudyNotesOneAtATime";
 static NSString *const SNAccountKey = @"StudyNotesAccount";
 static NSString *const SNPatientKey = @"StudyNotesPatientInTitle";
 static NSString *const SNDockIconKey = @"StudyNotesDockIcon";
-static NSString *const SNDeleteKey = @"StudyNotesDeleteWithStudy";
+static NSString *const SNOnDeleteKey = @"StudyNotesOnDelete";
+static NSString *const SNOldDeleteKey = @"StudyNotesDeleteWithStudy";   // 2.1: yes or no
+
+/// What becomes of the note of a study that the person deletes. The numbers are saved.
+typedef NS_ENUM(NSInteger, SNOnDelete) { SNOnDeleteAsk = 0, SNOnDeleteKeep = 1, SNOnDeleteDelete = 2 };
 static NSString *const SNSetUpKey = @"StudyNotesSetUp";
 static NSString *const SNToolbarKey = @"StudyNotesInDatabaseToolbar";
 static NSString *const SNFolderEntry = @"*";   // in the store, beside the study UIDs
@@ -84,7 +88,13 @@ static NSString *const SNFolderEntry = @"*";   // in the store, beside the study
 - (instancetype)init
 {
     if ((self = [super init])) {
-        [NSUserDefaults.standardUserDefaults registerDefaults:@{SNOnTopKey: @YES, SNOneKey: @YES, SNPatientKey: @NO, SNDockIconKey: @NO, SNDeleteKey: @YES}];
+        [NSUserDefaults.standardUserDefaults registerDefaults:@{SNOnTopKey: @YES, SNOneKey: @YES, SNPatientKey: @NO, SNDockIconKey: @NO}];
+        // 2.1 deleted notes unless told not to. A "no" stays; its "yes" was not a choice, so now it asks.
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        if ([defaults objectForKey:SNOldDeleteKey]) {
+            if (![defaults boolForKey:SNOldDeleteKey]) [defaults setInteger:SNOnDeleteKeep forKey:SNOnDeleteKey];
+            [defaults removeObjectForKey:SNOldDeleteKey];
+        }
         _queue = [[NSOperationQueue alloc] init];
         _queue.maxConcurrentOperationCount = 1;
         _codeOf = [NSMutableDictionary dictionary];
@@ -340,17 +350,15 @@ static NSString *const SNFolderEntry = @"*";   // in the store, beside the study
 - (void)studiesDeleted:(NSArray<NSString *> *)uids
 {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if (![defaults boolForKey:SNSetUpKey] || ![defaults boolForKey:SNDeleteKey]) return;
+    SNOnDelete choice = [defaults integerForKey:SNOnDeleteKey];
+    if (![defaults boolForKey:SNSetUpKey] || choice == SNOnDeleteKeep) return;
     NSMutableArray<NSString *> *with = [NSMutableArray array];
     for (NSString *uid in uids) {
         if (_store[uid][@"id"] || [self hasNote:uid]) [with addObject:uid];
     }
     if (with.count == 0) return;         // Notes is not started for nothing
-    if (with.count > 10) {
-        NSString *title = [NSString stringWithFormat:@"Delete %lu notes too?", (unsigned long)with.count];
-        if ([self tell:title text:@"The studies were deleted. Their notes go to Recently Deleted in Notes."
-                button:@"Delete Notes"] != NSAlertFirstButtonReturn) return;
-    }
+    // Many at once are asked about in any case.
+    if ((choice != SNOnDeleteDelete || with.count > 10) && ![self askToDelete:with.count remember:choice != SNOnDeleteDelete]) return;
 
     NSMutableDictionary<NSString *, SNPlace *> *places = [NSMutableDictionary dictionary];
     for (NSString *uid in with) {
@@ -381,6 +389,30 @@ static NSString *const SNFolderEntry = @"*";   // in the store, beside the study
             if (problem) [self performSelector:@selector(tellNotDeleted:) withObject:problem afterDelay:0];
         });
     }];
+}
+
+/// YES to delete the notes. The studies are gone already; Return keeps the notes.
+- (BOOL)askToDelete:(NSUInteger)count remember:(BOOL)remember
+{
+    BOOL one = count == 1;
+    [NSApp activateIgnoringOtherApps:YES];
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = one ? @"Keep the note of the deleted study?"
+                            : [NSString stringWithFormat:@"Keep the %lu notes of the deleted studies?", (unsigned long)count];
+    alert.informativeText = one
+        ? @"Keep it if you have the study elsewhere, for example in a database on an external drive: the note opens from there too. A deleted note goes to Recently Deleted in Notes."
+        : @"Keep them if you have the studies elsewhere, for example in a database on an external drive: the notes open from there too. Deleted notes go to Recently Deleted in Notes.";
+    [alert addButtonWithTitle:one ? @"Keep Note" : @"Keep Notes"];
+    [alert addButtonWithTitle:one ? @"Delete Note" : @"Delete Notes"];
+    if (remember) {
+        alert.showsSuppressionButton = YES;
+        alert.suppressionButton.title = @"Always do this (change it in Study Notes Settings)";
+    }
+    BOOL delete = [alert runModal] == NSAlertSecondButtonReturn;
+    if (remember && alert.suppressionButton.state == NSControlStateValueOn) {
+        [NSUserDefaults.standardUserDefaults setInteger:delete ? SNOnDeleteDelete : SNOnDeleteKeep forKey:SNOnDeleteKey];
+    }
+    return delete;
 }
 
 - (void)tellNotDeleted:(NSError *)error
@@ -498,7 +530,19 @@ static NSString *const SNFolderEntry = @"*";   // in the store, beside the study
     NSButton *patient = [self check:@"Patient name and ID in the titles of new notes" key:SNPatientKey at:80 in:view];
     NSButton *onTop = [self check:@"Keep the note on top of all windows" key:SNOnTopKey at:56 in:view];
     NSButton *one = [self check:@"One study note at a time: close the previous one" key:SNOneKey at:32 in:view];
-    NSButton *delete = [self check:@"Delete the note when its study is deleted in the viewer" key:SNDeleteKey at:8 in:view];
+    NSTextField *deleteLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 6, 170, 18)];
+    deleteLabel.stringValue = @"When a study is deleted:";
+    deleteLabel.editable = NO;
+    deleteLabel.bordered = NO;
+    deleteLabel.drawsBackground = NO;
+    [view addSubview:deleteLabel];
+    NSPopUpButton *onDelete = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(172, 2, 228, 26) pullsDown:NO];
+    [onDelete addItemWithTitle:@"Ask about its note"];      // in the order of SNOnDelete
+    [onDelete addItemWithTitle:@"Keep its note"];
+    [onDelete addItemWithTitle:@"Delete its note"];
+    NSInteger current = [defaults integerForKey:SNOnDeleteKey];
+    [onDelete selectItemAtIndex:current >= 0 && current <= 2 ? current : 0];
+    [view addSubview:onDelete];
     NSTextField *iconLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 116, 110, 18)];
     iconLabel.stringValue = @"Icon:";
     iconLabel.editable = NO;
@@ -527,7 +571,7 @@ static NSString *const SNFolderEntry = @"*";   // in the store, beside the study
     [defaults setBool:patient.state == NSControlStateValueOn forKey:SNPatientKey];
     [defaults setBool:onTop.state == NSControlStateValueOn forKey:SNOnTopKey];
     [defaults setBool:one.state == NSControlStateValueOn forKey:SNOneKey];
-    [defaults setBool:delete.state == NSControlStateValueOn forKey:SNDeleteKey];
+    [defaults setInteger:onDelete.indexOfSelectedItem forKey:SNOnDeleteKey];
     [defaults setBool:iconStyle.indexOfSelectedItem == 1 forKey:SNDockIconKey];
     [defaults setBool:YES forKey:SNSetUpKey];
     [self refreshIcons];

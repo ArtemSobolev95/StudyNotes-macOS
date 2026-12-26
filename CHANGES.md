@@ -1,5 +1,10 @@
 # Changes
 
+## 2.2
+- When you delete a study that has a note, the plugin asks whether to keep the note, and keeps it by default.
+  Version 2.1 deleted it, also when the study had been moved to a database on another drive that was not open.
+  The settings offer: ask, always keep, always delete.
+
 ## 2.1
 - Deleting a study in the viewer moves its note to Recently Deleted in Notes (can be turned off).
 - The Notes icon is the classic white one, or in the style of the Dock (settings).
